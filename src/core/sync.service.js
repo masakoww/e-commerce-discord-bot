@@ -1,8 +1,6 @@
-// ─────────────────────────────────────────────────────────────────
-// core/sync.service.js — Unified panel rebuild logic
-// Single source of truth for rebuilding shop + user panels.
-// Used by: adminPanel, bridgeServer, /sync rebuild
-// ─────────────────────────────────────────────────────────────────
+// core/sync.service.js
+// Rebuilds all active shop panels and the user panel.
+// Used by adminPanel, bridgeServer, and /sync rebuild.
 
 const categoryRepo = require('../db/repositories/categoryRepo');
 const settingsRepo = require('../db/repositories/settingsRepo');

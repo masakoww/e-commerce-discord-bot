@@ -1,6 +1,4 @@
-// ─────────────────────────────────────────────────────────────────
-// src/index.js — Bot entry point (formal branding)
-// ─────────────────────────────────────────────────────────────────
+// src/index.js — bot entry point
 
 require('dotenv').config();
 const {
@@ -40,9 +38,8 @@ const variantCommands  = require('./interactions/slash/variantCommands');
 const storeCommands    = require('./interactions/slash/storeCommands');
 const syncCommands     = require('./interactions/slash/syncCommands');
 
-// ─── Defensive Startup Validation ────────────────────────────────
-// Fail fast at boot if any repository is missing expected methods.
-
+// Validate all repo methods before the bot goes live.
+// Better to crash at startup than fail silently mid-request.
 function validateRepoMethods(repoName, repo, methods) {
   const missing = methods.filter(m => typeof repo[m] !== 'function');
   if (missing.length > 0) {
@@ -131,8 +128,7 @@ async function reloadSettings() {
   if (store) settings = await settingsRepo.getSettings(store.id);
 }
 
-// ─── Interaction Router ──────────────────────────────────────────
-
+// Route all incoming interactions to the appropriate handler.
 client.on(Events.InteractionCreate, async (interaction) => {
   try {
 

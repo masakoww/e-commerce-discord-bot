@@ -1,13 +1,7 @@
-// bot/src/webBridge/bridgeServer.js
-// Lightweight HTTP server (localhost:3001 ONLY).
-// Receives authenticated POST requests from the Next.js dashboard.
-// The ONLY action currently exposed is "rebuild all panels".
-//
-// Security model:
-//   - Binds to 127.0.0.1 only — unreachable from the internet
-//   - HMAC-SHA256 signature on every request (shared secret in .env)
-//   - Timestamp check rejects replays older than 30 seconds
-//   - Rate-limit: 1 rebuild per 10 seconds per endpoint
+// webBridge/bridgeServer.js
+// Minimal HTTP server, bound to 127.0.0.1 only (no external access).
+// The dashboard sends signed POST requests here to trigger panel rebuilds.
+// Requests are verified with HMAC-SHA256 and a 30-second replay window.
 
 const http = require('http');
 const crypto = require('crypto');

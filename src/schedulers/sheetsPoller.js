@@ -3,13 +3,14 @@ const sheetsClient = require('../integrations/googleSheetsClient');
 const { randomUUID } = require('crypto');
 
 let pollTimer = null;
-let discordClient = null;
 let storeId = null;
+let syncing = false;
 
 async function pollSheets() {
   if (!sheetsClient.getClient()) return;
+  if (syncing) return;
+  syncing = true;
 
-  console.log('[SheetsPoller] Starting catalog sync...');
   let changesMade = false;
 
   try {
@@ -53,10 +54,8 @@ async function pollSheets() {
          continue;
       }
       
-      let newIdReq = false;
       if (!pId || pId.trim() === '') {
         pId = randomUUID();
-        newIdReq = true;
         productUpdates.push({ range: `products!A${rowIndex}`, values: [[pId]] });
       }
       
@@ -132,10 +131,8 @@ async function pollSheets() {
 
       const price = Number(rawPrice);
 
-      let newIdReq = false;
       if (!vId || vId.trim() === '') {
         vId = randomUUID();
-        newIdReq = true;
         variantUpdates.push({ range: `variants!A${rowIndex}`, values: [[vId]] });
       }
       
@@ -195,11 +192,12 @@ async function pollSheets() {
 
   } catch (err) {
     console.error('[SheetsPoller] Sync failed:', err.message);
+  } finally {
+    syncing = false;
   }
 }
 
 function start(client, resolvedStoreId) {
-  discordClient = client;
   storeId = resolvedStoreId;
 
   const enabled = process.env.GOOGLE_SHEETS_ENABLED === 'true';
@@ -223,11 +221,9 @@ function start(client, resolvedStoreId) {
   
   console.log(`[SheetsPoller] Started (polling every ${pollMins}m)`);
   
-  pollTimer = setInterval(() => {
-    pollSheets();
-  }, ms);
-  
-  setTimeout(() => pollSheets(), 5000);
+  pollTimer = setInterval(pollSheets, ms);
+
+  setTimeout(pollSheets, 5000);
 }
 
 function stop() {

@@ -1,17 +1,7 @@
-// bot/src/schedulers/commandPoller.js
-// Polls the Supabase `dashboard_commands` table every 15 seconds.
-// Picks up 'pending' commands for this store, executes them, and writes results back.
-//
-// Current supported commands:
-//   rebuild_panels — rebuilds all Discord shop panels + user panel
-//
-// Idempotency:
-//   Each command row has a UUID `nonce`. The bot marks the row 'running' before
-//   executing. If the bot crashes and restarts, it will see the row as 'running'
-//   (not 'pending') and skip it — preventing double execution.
-//
-// The bridge server (bridgeServer.js) is kept running for local development.
-// This poller handles the Vercel-deployed production path.
+// schedulers/commandPoller.js
+// Polls dashboard_commands every 15s and processes pending jobs for this store.
+// Each command is claimed atomically (pending → running) before execution, so a crash
+// mid-flight won't re-process the same row on restart.
 
 const { createClient } = require('@supabase/supabase-js');
 
@@ -23,6 +13,7 @@ let storeId        = null;
 let supabaseClient = null;
 let lastRebuildAt  = 0;
 let pollTimer      = null;
+let polling        = false;
 
 function getSupabase() {
   if (!supabaseClient) {
@@ -212,8 +203,6 @@ async function executeCreateCategory(commandId, requestedBy, commandPayload) {
   const categoryId = commandPayload.category_id;
   const TAG = `[CreateCategory][cmd=${commandId}][cat=${categoryId}]`;
 
-  console.log(`${TAG} START requested_by=${requestedBy} payload=${JSON.stringify(commandPayload)}`);
-
   if (!categoryId) {
     console.error(`${TAG} ABORT: No category_id in payload`);
     return completeCommand(sb, commandId, { error: 'No category_id in payload' }, true);
@@ -225,8 +214,6 @@ async function executeCreateCategory(commandId, requestedBy, commandPayload) {
   const { ChannelType } = require('discord.js');
 
   try {
-    // Step 1: Fetch category
-    console.log(`${TAG} Step 1: Fetching category from DB`);
     const cat = await categoryRepo.getById(categoryId);
     if (!cat) {
       console.error(`${TAG} ABORT: Category not found in DB`);
@@ -236,35 +223,24 @@ async function executeCreateCategory(commandId, requestedBy, commandPayload) {
       console.error(`${TAG} ABORT: store_id mismatch (cat=${cat.store_id}, bot=${storeId})`);
       return completeCommand(sb, commandId, { error: 'Category store_id mismatch' }, true);
     }
-    console.log(`${TAG} Category loaded: name="${cat.name}", discord_channel_id=${cat.discord_channel_id}, panel_message_id=${cat.panel_message_id}`);
-
-    // Step 2: Skip if channel already exists
+    // channel was already created (e.g. a retry), just rebuild the panel
     if (cat.discord_channel_id) {
-      console.log(`${TAG} Step 2: Channel already exists (${cat.discord_channel_id}), rebuilding panel only`);
       await postOrUpdateShopPanel(discordClient, cat, storeId);
       return completeCommand(sb, commandId, { ok: true, channel_id: cat.discord_channel_id, skipped: 'already_has_channel' }, false);
     }
 
-    // Step 3: Resolve shop parent category
-    console.log(`${TAG} Step 3: Resolving shop_parent_category_id from guild_settings`);
     const settings = await settingsRepo.getSettings(storeId);
     const parentId = settings?.shop_parent_category_id;
     if (!parentId) {
-      console.error(`${TAG} ABORT: shop_parent_category_id not configured in guild_settings`);
+      console.error(`${TAG} ABORT: shop_parent_category_id not set in guild_settings`);
       return completeCommand(sb, commandId, { error: 'shop_parent_category_id not configured in guild settings' }, true);
     }
-    console.log(`${TAG} Parent category ID: ${parentId}`);
 
-    // Step 4: Resolve guild
     const guild = discordClient.guilds.cache.first();
     if (!guild) {
       console.error(`${TAG} ABORT: Bot is not in any guild`);
       return completeCommand(sb, commandId, { error: 'Bot is not in any guild' }, true);
     }
-    console.log(`${TAG} Step 4: Guild resolved: ${guild.name} (${guild.id})`);
-
-    // Step 5: Create Discord channel
-    console.log(`${TAG} Step 5: Creating Discord text channel under parent ${parentId}`);
     let channel;
     try {
       channel = await guild.channels.create({
@@ -280,26 +256,17 @@ async function executeCreateCategory(commandId, requestedBy, commandPayload) {
     }
     console.log(`${TAG} Discord channel created: #${channel.name} (${channel.id})`);
 
-    // Step 6: Update category row with new channel ID (scoped by store_id)
-    console.log(`${TAG} Step 6: Updating categories.discord_channel_id=${channel.id} WHERE id=${categoryId} AND store_id=${storeId}`);
     const updatedRow = await categoryRepo.updateChannelId(categoryId, channel.id, storeId);
     if (!updatedRow) {
       console.error(`${TAG} ABORT: UPDATE categories returned 0 rows — category may have been deleted mid-flight`);
-      // Attempt to clean up the orphan Discord channel
       try { await channel.delete('Rollback: category row not found after channel create'); } catch (_) {}
       return completeCommand(sb, commandId, { error: 'Failed to update category: 0 rows affected (category deleted?)' }, true);
     }
-    console.log(`${TAG} Category row updated successfully, discord_channel_id=${updatedRow.discord_channel_id}`);
 
-    // Step 7: Rebuild the shop panel in the new channel
-    console.log(`${TAG} Step 7: Posting shop panel in new channel`);
     const updatedCat = await categoryRepo.getById(categoryId);
     await postOrUpdateShopPanel(discordClient, updatedCat, storeId);
-    console.log(`${TAG} Panel posted, panel_message_id=${updatedCat.panel_message_id || '(set by postOrUpdateShopPanel)'}`);
 
-    // Step 8: Verify final state
     const finalCat = await categoryRepo.getById(categoryId);
-    console.log(`${TAG} Step 8: Final verify — discord_channel_id=${finalCat?.discord_channel_id}, panel_message_id=${finalCat?.panel_message_id}`);
 
     // --> Sheets Write-Back <--
     const sheetsClient = require('../integrations/googleSheetsClient');
@@ -344,46 +311,44 @@ async function executeCreateCategory(commandId, requestedBy, commandPayload) {
   }
 }
 
-// ── Main poll loop ───────────────────────────────────────────────────────────
 async function poll() {
-  const sb = getSupabase();
+  if (polling) return;
+  polling = true;
+  try {
+    const sb = getSupabase();
 
-  // Fetch oldest pending command for this store
-  const { data: commands, error } = await sb
-    .from('dashboard_commands')
-    .select('id, command, requested_by, nonce, created_at, payload')
-    .eq('store_id', storeId)
-    .eq('status', 'pending')
-    .order('created_at', { ascending: true })
-    .limit(1);
+    const { data: commands, error } = await sb
+      .from('dashboard_commands')
+      .select('id, command, requested_by, nonce, created_at, payload')
+      .eq('store_id', storeId)
+      .eq('status', 'pending')
+      .order('created_at', { ascending: true })
+      .limit(1);
 
-  if (error) {
-    console.error('[CommandPoller] Poll error:', error.message);
-    return;
-  }
+    if (error) {
+      console.error('[CommandPoller] Poll error:', error.message);
+      return;
+    }
 
-  if (!commands || commands.length === 0) return; // nothing to do
+    if (!commands || commands.length === 0) return;
 
-  const cmd = commands[0];
+    const cmd = commands[0];
+    const claimed = await claimCommand(sb, cmd.id);
+    if (!claimed) return;
 
-  // Attempt to claim — if claim fails, another instance got it first
-  const claimed = await claimCommand(sb, cmd.id);
-  if (!claimed) {
-    console.log(`[CommandPoller] Command ${cmd.id} already claimed by another instance`);
-    return;
-  }
+    console.log(`[CommandPoller] Claimed command: ${cmd.command} (${cmd.id})`);
 
-  console.log(`[CommandPoller] Claimed command: ${cmd.command} (${cmd.id})`);
-
-  if (cmd.command === 'rebuild_panels') {
-    await executeRebuild(cmd.id, cmd.requested_by);
-  } else if (cmd.command === 'publish_announcement') {
-    await executeAnnouncement(cmd.id, cmd.requested_by, cmd.payload);
-  } else if (cmd.command === 'create_category') {
-    await executeCreateCategory(cmd.id, cmd.requested_by, cmd.payload);
-  } else {
-    // Unknown command — mark as error
-    await completeCommand(sb, cmd.id, { error: `Unknown command: ${cmd.command}` }, true);
+    if (cmd.command === 'rebuild_panels') {
+      await executeRebuild(cmd.id, cmd.requested_by);
+    } else if (cmd.command === 'publish_announcement') {
+      await executeAnnouncement(cmd.id, cmd.requested_by, cmd.payload);
+    } else if (cmd.command === 'create_category') {
+      await executeCreateCategory(cmd.id, cmd.requested_by, cmd.payload);
+    } else {
+      await completeCommand(sb, cmd.id, { error: `Unknown command: ${cmd.command}` }, true);
+    }
+  } finally {
+    polling = false;
   }
 }
 

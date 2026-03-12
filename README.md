@@ -1,444 +1,277 @@
-# JambiStore V3 Discord Bot
+﻿# JambiStore Bot
 
-Bot Discord untuk menjalankan digital store end-to-end di server Discord: katalog produk, flow pembelian, manajemen tiket, pengiriman produk via DM, review/vouch otomatis, giveaway, pengumuman, sinkronisasi dashboard/web, dan integrasi Google Sheets.
-
-## 1) Project Ini Untuk Apa?
-
-JambiStore V3 dirancang untuk tim operasional toko digital yang ingin:
-- Menjual produk digital via panel Discord.
-- Memproses order di channel tiket secara terstruktur.
-- Memberikan alat admin/staff untuk CRUD katalog + operasional.
-- Menjaga data order & audit di Supabase.
-- Menghubungkan dashboard web ke bot (queue command + internal bridge).
-
-Use case utama:
-- Toko akun, key, voucher, atau layanan digital lain.
-- Operasional tim (owner/manager/staff) dengan kontrol akses role-level.
-- Kebutuhan tracking transaksi, review, dan rekap harian.
+A Discord bot for running a digital storefront end-to-end: product catalogue, ticket-based order flow, staff delivery tools, automated reviews, giveaways, announcements, and a command queue that connects to the web dashboard.
 
 ---
 
-## 2) Fitur Utama (Ringkas)
+## What this is
 
-### Customer Flow
-- Shop Panel per kategori.
-- Select produk/varian + input qty.
-- Ticket order otomatis.
-- User Panel: cek order, history, FAQ, profile, stock check, warranty.
+JambiStore is built for small digital product stores that want everything to happen inside Discord — browsing, ordering, payment confirmation, and delivery. Each order opens a private ticket channel where staff and the buyer communicate. The bot handles the channel lifecycle, tracks financials per order, and syncs panel embeds when the catalogue changes.
 
-### Staff & Admin Flow
-- `/kirim` kirim produk via DM (ticket-only, staff+).
-- Kelola item order di tiket (add/edit qty/override/hapus/cancel/complete).
-- QR payment management (`setqr`, `listqr`, `deleteqr`, `showqr`).
-- CRUD kategori/produk/varian via nested slash command.
-- Rebuild panel, import CSV, post panel request/garansi.
-
-### Engagement & Marketing
-- Announcement manual dan terjadwal (`/ann`, `/ann-auto`).
-- Testimonial formatting (`/testimonial`).
-- Giveaway start/reroll (`/giveaway`).
-- Broadcast DM ke pelanggan atau role tertentu (`/broadcast-dm`, manager+).
-
-### Automation
-- Review scheduler (cek tiap jam, auto-review overdue 7 hari).
-- Daily summary 23:59 WIB ke log channel.
-- Dashboard command poller (rebuild/announcement/create-category dari tabel queue).
-- Optional Google Sheets poller untuk sync katalog.
-
-### Integrasi Dashboard/Web
-- `dashboard_commands` queue dipoll bot setiap 15 detik.
-- Internal bridge server lokal (HMAC + replay guard + cooldown).
-- Audit log aksi penting ke `dashboard_audit_logs`.
+The project is designed for a single store per bot instance. If you need multi-store support, the architecture requires changes to how `storeId` is scoped.
 
 ---
 
-## 3) Tech Stack
+## Stack
 
-- Runtime: Node.js 18+
-- Discord SDK: `discord.js` v14
-- Database: Supabase (PostgreSQL)
-- Auth/Data API: `@supabase/supabase-js`
-- Scheduler waktu: `moment-timezone`
-- Integrasi Sheets: `googleapis`
-- CSV parser: `csv-parse`
+- **Runtime:** Node.js 18+
+- **Discord library:** discord.js v14
+- **Database:** Supabase (Postgres)
+- **Scheduled tasks:** moment-timezone
+- **Google Sheets sync:** googleapis
 
 ---
 
-## 4) Struktur Folder Penting
+## Project structure
 
-```text
+```
 bot/
-├─ src/
-│  ├─ index.js                    # Entry point dan interaction router
-│  ├─ admin/                      # Admin panel, deploy command, setup wizard, import/broadcast
-│  ├─ interactions/               # Handler slash/button/select/modal
-│  ├─ interactions/slash/         # Nested command category/product/variant/store/sync
-│  ├─ db/repositories/            # Data access layer (Supabase)
-│  ├─ schedulers/                 # review, daily summary, command poller, sheets poller
-│  ├─ panels/                     # Shop/User/Request/Guarantee panel builder
-│  ├─ webBridge/                  # Internal bridge server (localhost)
-│  ├─ services/                   # Service helper (termasuk Sheets)
-│  ├─ utils/                      # customId, permission helper, formatting, UI kit
-│  └─ copy/                       # Teks/copywriting
-├─ schema.sql                     # Full schema untuk fresh install
-├─ migrations/                    # Riwayat SQL per fase
-├─ .env.example                   # Template env
-└─ package.json                   # Script dan dependency
+├── src/
+│   ├── index.js                   entry point, interaction router
+│   ├── admin/                     slash handlers, setup wizard, import, broadcast
+│   ├── interactions/              button, select, and modal handlers
+│   ├── interactions/slash/        nested commands (category, product, variant, store, sync)
+│   ├── db/repositories/           all Supabase queries live here
+│   ├── schedulers/                review auto-post, daily summary, command queue, sheets poll
+│   ├── panels/                    shop/user/request/guarantee panel builders
+│   ├── webBridge/                 internal HTTP bridge (local dev only)
+│   ├── core/                      sync and alert services
+│   ├── utils/                     customId codec, permissions, formatting, theme
+│   └── copy/                      Indonesian UI strings
+├── schema.sql                     full database schema — run once on a fresh project
+├── migrations/                    individual migration files for reference
+├── .env.example                   environment variable template
+└── package.json
 ```
 
 ---
 
-## 5) Prasyarat
+## Requirements
 
-- Node.js 18 atau lebih baru.
-- Bot Discord sudah dibuat + diinvite ke server target.
-- Project Supabase aktif.
-- (Opsional) Google Cloud service account untuk Sheets sync.
+- Node.js 18 or higher
+- A Discord bot with a token, invited to your server
+- A Supabase project (free tier works fine)
+- Optionally, a Google Cloud service account for the Sheets sync feature
 
-Permission bot Discord minimal:
-- Manage Channels (untuk ticket/panel opsional tertentu)
-- Send Messages / Embed Links / Attach Files
-- Read Message History
-- Manage Roles (jika flow operasional butuh)
+Discord permissions needed: Send Messages, Manage Channels, Embed Links, Attach Files, Read Message History, Use Application Commands.
 
 ---
 
-## 6) Setup Lengkap (Lokal / VPS)
+## Setup
 
-## 6.1 Clone & Install
+**1. Install dependencies**
+
 ```bash
 cd bot
 npm install
 ```
 
-## 6.2 Buat `.env`
+**2. Configure environment variables**
+
 ```bash
 cp .env.example .env
 ```
-Isi semua variabel wajib (lihat bagian ENV di bawah).
 
-## 6.3 Setup Database (Fresh Install)
-1. Buka Supabase SQL Editor.
-2. Jalankan seluruh isi `schema.sql` **sekali saja**.
-3. Pastikan seluruh tabel terbentuk tanpa error.
+Fill in your values. See the [ENV reference](#env-reference) below.
 
-> Catatan: untuk project existing dengan data production, gunakan folder `migrations/`, jangan menimpa dengan full schema sembarangan.
+**3. Set up the database**
 
-## 6.4 Deploy Slash Commands
+Open the SQL Editor in your Supabase project, paste the contents of `schema.sql`, and run it. Do this only once on a fresh project. If there is already data, use the files in `migrations/` to apply only the relevant changes.
+
+**4. Register slash commands**
+
 ```bash
 npm run deploy
 ```
 
-## 6.5 Jalankan Bot
+This pushes all commands to your guild. Discord usually shows them within a minute or two.
+
+**5. Start the bot**
+
 ```bash
 npm start
 ```
 
-Log sukses biasanya memuat:
-- Bot ready/login.
-- Scheduler mulai (`ReviewScheduler`, `DailySummary`).
-- Poller aktif (`commandPoller`, `sheetsPoller` jika enabled).
+On a clean start you will see the bot log in, schedulers come online, and the command poller start ticking.
 
-## 6.6 Menjalankan di PM2 (Disarankan untuk VPS)
+**6. Keep it running on a VPS**
+
 ```bash
 npm install -g pm2
 pm2 start src/index.js --name jambistore-bot
-pm2 save
-pm2 startup
+pm2 save && pm2 startup
 ```
 
-Command PM2 penting:
-- `pm2 logs jambistore-bot`
-- `pm2 restart jambistore-bot`
-- `pm2 stop jambistore-bot`
+Useful commands: `pm2 logs jambistore-bot`, `pm2 restart jambistore-bot`, `pm2 stop jambistore-bot`.
+
+**7. First-time store configuration**
+
+Once the bot is online, run `/store settings` to go through the setup wizard. Then create a category, product, and variant, and run `/sync rebuild` to post the shop panels.
 
 ---
 
-## 7) ENV Reference
+## ENV reference
 
-Contoh template tersedia di `.env.example`.
+| Variable | Required | Description |
+|---|---|---|
+| `DISCORD_TOKEN` | Yes | Bot token from the Discord Developer Portal |
+| `CLIENT_ID` | Yes | Application ID of the bot |
+| `GUILD_ID` | Yes | ID of the Discord server |
+| `SUPABASE_URL` | Yes | Your Supabase project URL |
+| `SUPABASE_SERVICE_KEY` | Yes | Service role key (Supabase → Settings → API) |
+| `BRIDGE_SECRET` | Yes | Shared secret used by the web dashboard |
+| `BRIDGE_PORT` | No | Port for the local bridge server |
+| `GOOGLE_SHEETS_ENABLED` | No | Set to `true` to turn on catalogue sync |
+| `GOOGLE_SHEETS_ID` | No | Google Sheets spreadsheet ID |
+| `GOOGLE_SHEETS_POLL_MINUTES` | No | Poll interval in minutes (default: 5) |
+| `GOOGLE_APPLICATION_CREDENTIALS` | No | Path to the service account JSON file |
+| `GOOGLE_SERVICE_ACCOUNT_JSON` | No | Inline service account JSON (alternative to the file) |
 
-### Wajib
-- `DISCORD_TOKEN` — token bot Discord.
-- `CLIENT_ID` — application/client ID Discord.
-- `GUILD_ID` — guild ID tempat command didaftarkan.
-- `SUPABASE_URL` — URL project Supabase.
-- `SUPABASE_SERVICE_KEY` — service role key (rahasia).
-- `BRIDGE_SECRET` — shared secret untuk web bridge.
-
-### Opsional / Kondisional
-- `BRIDGE_PORT` — default bridge port.
-- `GOOGLE_SHEETS_ENABLED` — `true`/`false`.
-- `GOOGLE_SHEETS_ID` — spreadsheet ID.
-- `GOOGLE_SHEETS_POLL_MINUTES` — interval polling (default 5).
-- `GOOGLE_APPLICATION_CREDENTIALS` — path JSON service account.
-- `GOOGLE_SERVICE_ACCOUNT_JSON` — JSON inline alternatif.
-
-### Security Notes
-- Jangan pernah commit `.env` dan key JSON kredensial.
-- Gunakan key rotation jika token bocor.
-- Service key Supabase memberi akses tinggi: simpan di secret manager/VPS env.
+Keep `SUPABASE_SERVICE_KEY` and credential files out of version control. Do not commit `.env`.
 
 ---
 
-## 8) Daftar Slash Commands (Lengkap)
+## Slash commands
 
-Semua command didaftarkan melalui `src/admin/deployAdmin.js`.
-Mayoritas command di-guard admin permission; beberapa punya guard tambahan owner/manager/staff di handler.
+All commands require Discord Administrator permission at the gateway level. Some handlers add a finer role check (owner, manager, or staff) on top of that.
 
-### 8.1 Core Admin / Operasional
-- `/admin-setup`
-  - Post Admin Console panel.
+### Admin panel
 
-- `/ann`
-  - Kirim announcement teks ke channel.
-  - Opsi: `channel`, `message`, `ping_everyone`.
+| Command | Description |
+|---|---|
+| `/admin-setup` | Post the admin control panel in the current channel |
 
-- `/ann-auto`
-  - Jadwalkan announcement one-time (format waktu WIB).
-  - Opsi: `message`, `ping_everyone`, `time`, `channel`.
+### Announcements and engagement
 
-- `/testimonial`
-  - Kirim testimonial terformat + lampiran screenshot.
+| Command | Description |
+|---|---|
+| `/ann` | Send a plain-text announcement to a channel (supports `\n` and optional `@everyone`) |
+| `/ann-auto` | Schedule an announcement for a specific date/time in WIB (format: `DD-MM-YYYY HH:mm`) |
+| `/testimonial` | Post a formatted testimonial card with buyer info and a screenshot |
+| `/giveaway start` | Start a timed giveaway with configurable duration, winners, and prize |
+| `/giveaway reroll` | Pick a new winner from a finished giveaway using its message ID |
+| `/broadcast-dm` | DM all customers or all members of a role. Manager-level minimum |
 
-- `/giveaway start`
-  - Opsi: `duration`, `winners`, `prize`, `channel?`, `required_winner?`.
+### Delivery and payment
 
-- `/giveaway reroll`
-  - Opsi: `message_id`.
+| Command | Description |
+|---|---|
+| `/kirim` | Send product contents to the buyer via DM. Ticket channels only. Staff-level minimum |
+| `/showqr` | Display a payment QR code inside a ticket channel |
 
-- `/kirim`
-  - Staff+.
-  - Ticket-only.
-  - Kirim isi produk via DM ke buyer.
+### Catalogue
 
-- `/broadcast-dm`
-  - Manager+.
-  - Broadcast DM ke semua customer atau member role tertentu.
-  - Memakai preview + tombol konfirmasi.
+| Command | Subcommands |
+|---|---|
+| `/category` | `create`, `edit`, `delete`, `toggle` |
+| `/product` | `create`, `edit`, `delete`, `toggle` |
+| `/variant` | `create`, `edit`, `delete`, `toggle` |
 
-- `/showqr`
-  - Tampilkan QR pembayaran di ticket channel.
+### Store operations
 
-### 8.2 Nested CRUD Katalog
-- `/category create|edit|delete|toggle`
-- `/product create|edit|delete|toggle`
-- `/variant create|edit|delete|toggle`
+| Command | Subcommands |
+|---|---|
+| `/store` | `settings`, `summary`, `ticketstats`, `salestop`, `export`, `help`, `setqr`, `listqr`, `deleteqr`, `setalertchannel`, `setadminrole` |
 
-### 8.3 Store Command
-- `/store settings`
-- `/store summary`
-- `/store ticketstats`
-- `/store salestop`
-- `/store export`
-- `/store help`
-- `/store setqr`
-- `/store listqr`
-- `/store deleteqr`
-- `/store setalertchannel`
-- `/store setadminrole`
+### Sync
 
-### 8.4 Sync Command
-- `/sync rebuild`
-- `/sync import`
-- `/sync postrequest`
-- `/sync postguarantee`
+| Command | Subcommands |
+|---|---|
+| `/sync` | `rebuild`, `import`, `postrequest`, `postguarantee` |
 
 ---
 
-## 9) Role & Access Model
+## Role model
 
-Hierarki:
-- Owner > Manager > Staff > Everyone
+Roles are resolved in this order: Discord Administrator → `owner_ids` → `manager_role_ids` → `staff_role_ids` → everyone.
 
-Sumber otorisasi:
-- Discord Administrator permission (anggap tertinggi).
-- `owner_ids` pada `guild_settings`.
-- `manager_role_ids` pada `guild_settings`.
-- `staff_role_ids` pada `guild_settings`.
+- **Owner** — full access
+- **Manager** — broadcast, all staff tools
+- **Staff** — product delivery, ticket management
+- **Everyone** — browsing and purchasing only
 
-Contoh kebijakan:
-- `/kirim` membutuhkan minimal Staff.
-- `/broadcast-dm` membutuhkan minimal Manager.
-- Command nested admin (`category/product/variant/store/sync`) dicek Administrator di router utama.
+The role IDs are stored in `guild_settings` and set through `/store settings`.
 
 ---
 
-## 10) Database Overview
+## Scheduled tasks
 
-Schema utama di `schema.sql` mencakup:
-- Toko & konfigurasi: `stores`, `guild_settings`
-- Katalog: `categories`, `products`, `variants`
-- Order: `orders`, `order_items`, `order_audit_logs`
-- Panel mapping: `panel_registry`
+**Review scheduler** — checks every hour for orders that have been completed for more than 7 days without a review. When found, it posts an automatic 4 or 5 star vouch to the testimonial channel.
+
+**Daily summary** — fires at 23:59 WIB. Posts a recap to the log channel with total orders, revenue, profit, cost, and the top-selling products for the day.
+
+**Command poller** — every 15 seconds, checks `dashboard_commands` in Supabase for pending jobs queued by the web dashboard. Supported jobs: `rebuild_panels`, `publish_announcement`, `create_category`. Each job is claimed atomically so a restart mid-execution won't process the same row twice.
+
+**Sheets poller** — optional. Pulls product and variant data from a Google Sheet, diffs it against the database, and triggers a panel rebuild if anything changed.
+
+---
+
+## Dashboard integration
+
+The bot works alongside a Next.js web dashboard. They communicate in two ways:
+
+- The dashboard inserts rows into `dashboard_commands`, and the bot picks them up on the next poll cycle.
+- For local development there is also a lightweight HTTP bridge server at `127.0.0.1`. It validates each request with HMAC-SHA256 signing and a 30-second replay window.
+
+Both paths call the same internal `rebuildAllPanels` function, so the result is consistent.
+
+---
+
+## Database overview
+
+Key tables:
+
+- Store and config: `stores`, `guild_settings`
+- Catalogue: `categories`, `products`, `variants`
+- Orders: `orders`, `order_items`, `order_audit_logs`
+- Panel tracking: `panel_registry`
 - Engagement: `reviews`, `review_requests`, `giveaways`, `announcements`
-- Dashboard integration: `dashboard_commands`, `dashboard_audit_logs`, `dashboard_users`
-- Counter/stat: `store_counters`, `store_stats`
+- Dashboard: `dashboard_commands`, `dashboard_audit_logs`, `dashboard_users`
+- Stats: `store_counters`, `store_stats`
 
-Prinsip desain:
-- Order memakai `short_code` unik.
-- Soft-toggle pada katalog (`is_active`, `is_available`).
-- Audit action untuk operasional penting.
-- Indexes disiapkan untuk query umum (order, audit, review due).
+Orders use a short human-readable `short_code` for display. Catalogue items use soft-toggle (`is_active`) rather than hard deletion to preserve order history.
 
 ---
 
-## 11) Alur Event Utama di Bot
+## Extending the bot
 
-Di `src/index.js`, bot memproses:
-- `InteractionCreate`
-  - Slash command
-  - Button
-  - String/channel/role select
-  - Modal submit
-- `MessageCreate`
-  - Menangani upload CSV saat import katalog menunggu file.
+**New slash command:**
+1. Define it in `src/admin/deployAdmin.js`
+2. Add a handler in `src/index.js` or under `src/interactions/slash/`
+3. Apply the right permission guard
+4. Run `npm run deploy`
 
-Startup sequence:
-1. Validasi method repository (fail-fast).
-2. Login bot.
-3. Load store + settings.
-4. Start scheduler/poller/bridge.
+**New button, modal, or select menu:**
+1. Encode a custom ID using the `customId` utility
+2. Wire the action in the `InteractionCreate` router in `index.js`
+3. Store any flow state in the database — do not rely on in-memory objects across restarts
 
----
+**New scheduled job:**
+1. Create a module in `src/schedulers/` with `start()` and `stop()` exports
+2. Call `start()` from the `ClientReady` handler
+3. Make the job idempotent — it will run repeatedly
 
-## 12) Integrasi Dashboard & Bridge
-
-## 12.1 Dashboard Command Queue
-- Bot mem-poll `dashboard_commands` tiap 15 detik.
-- Command yang didukung: `rebuild_panels`, `publish_announcement`, `create_category`.
-- Menggunakan status transisi `pending -> running -> done/error`.
-- Ada nonce unik untuk idempotensi.
-
-## 12.2 Bridge Server (local/internal)
-- Endpoint lokal (bind ke `127.0.0.1`).
-- HMAC SHA-256 + timestamp replay window.
-- Cooldown request rebuild.
-- Dipakai untuk jalur internal dev, bukan endpoint publik internet.
+**New database column or table:**
+1. Write a migration file in `migrations/`
+2. Update the relevant repository under `src/db/repositories/`
+3. Do not re-run `schema.sql` on an existing database
 
 ---
 
-## 13) Google Sheets Sync (Opsional)
+## Troubleshooting
 
-Jika `GOOGLE_SHEETS_ENABLED=true`:
-- Poller membaca sheet `products` dan `variants` berkala.
-- Bot melakukan validasi ID relasi category/product.
-- Error row ditulis balik ke kolom error sheet.
-- Jika ada perubahan, bot enqueue `rebuild_panels`.
+**Bot won't log in** — Check `DISCORD_TOKEN`. If you recently regenerated it, restart the bot with the updated value.
 
-Praktik baik:
-- Gunakan UUID stabil pada kolom ID.
-- Hindari mengubah struktur kolom tanpa update parser.
+**Slash commands not showing** — Run `npm run deploy` and wait a couple of minutes for Discord to propagate the changes.
 
----
+**Database errors** — Verify `SUPABASE_URL` and `SUPABASE_SERVICE_KEY`, and confirm `schema.sql` was applied successfully.
 
-## 14) Operasional Harian yang Disarankan
+**Broadcast failures** — Most users block DMs from bots. A high failure rate is expected and is not a bug.
 
-1. Gunakan `/store settings` setelah install awal.
-2. Kelola katalog dengan command nested (`/category`, `/product`, `/variant`).
-3. Setelah perubahan besar, jalankan `/sync rebuild`.
-4. Pantau log channel untuk rekap harian 23:59 WIB.
-5. Cek audit log jika ada tindakan sensitif (broadcast, operasional).
+**Sheets sync not running** — Confirm `GOOGLE_SHEETS_ENABLED=true`, `GOOGLE_SHEETS_ID` is set, and the service account has editor access on the sheet.
 
 ---
 
-## 15) Troubleshooting
+## License
 
-### Bot tidak login
-- Cek `DISCORD_TOKEN`.
-- Pastikan token belum direvoke.
-
-### Slash command tidak muncul
-- Jalankan ulang `npm run deploy`.
-- Pastikan `CLIENT_ID` dan `GUILD_ID` benar.
-
-### Error database
-- Verifikasi `SUPABASE_URL` dan `SUPABASE_SERVICE_KEY`.
-- Pastikan schema/migration sesuai environment.
-
-### Broadcast banyak gagal
-- Banyak user menutup DM.
-- Cek rate-limit dan status guild member cache.
-
-### Sheets sync tidak jalan
-- Pastikan `GOOGLE_SHEETS_ENABLED=true`.
-- Cek kredensial service account + share spreadsheet ke email SA.
-
----
-
-## 16) Panduan Pengembangan Lanjutan (Untuk Developer Baru)
-
-## 16.1 Menambah Slash Command Baru
-1. Tambahkan definisi command di `src/admin/deployAdmin.js`.
-2. Tambahkan handler di router `src/index.js` atau folder `src/interactions/slash/`.
-3. Terapkan guard permission sesuai level role.
-4. Jalankan `npm run deploy`.
-
-## 16.2 Menambah Flow Interaksi Baru (Button/Modal/Select)
-1. Definisikan custom ID terstruktur via helper `customId`.
-2. Tambah routing action di `InteractionCreate`.
-3. Simpan state penting di database, bukan memory sementara.
-4. Pastikan reply/defer benar untuk hindari `InteractionAlreadyReplied`.
-
-## 16.3 Menambah Scheduler Baru
-1. Buat modul scheduler di `src/schedulers/`.
-2. `start()` dipanggil di event ready.
-3. Pastikan interval aman dan idempotent.
-4. Tambahkan logging jelas dan graceful error handling.
-
-## 16.4 Menambah Tabel/Field Database
-1. Buat file migration baru di `migrations/`.
-2. Update repository layer terkait.
-3. Uji backward compatibility untuk data lama.
-4. Dokumentasikan perubahan schema di PR.
-
-## 16.5 Best Practices di Project Ini
-- Gunakan repository pattern (`src/db/repositories`) untuk query DB.
-- Hindari query Supabase langsung di banyak tempat tanpa abstraction.
-- Jaga UX ephemeral/public sesuai konteks (privasi/admin action).
-- Gunakan audit log untuk aksi berisiko.
-- Pastikan error message ramah user dan log cukup detail untuk debug.
-
----
-
-## 17) Quality Checklist Sebelum Merge/Release
-
-- [ ] `npm install` sukses.
-- [ ] `npm run deploy` sukses (di guild staging).
-- [ ] Bot startup tanpa fatal error.
-- [ ] Command utama bisa dieksekusi.
-- [ ] Tidak ada secret hardcoded.
-- [ ] Perubahan schema disertai migration.
-- [ ] README/changelog diupdate sesuai perubahan.
-
----
-
-## 18) Lisensi
-
-Lihat file `LICENSE` pada folder ini.
-
----
-
-## 19) Quick Start (Singkat)
-
-```bash
-cd bot
-npm install
-cp .env.example .env
-# isi .env
-npm run deploy
-npm start
-```
-
-Setelah bot online:
-1. Jalankan `/store settings`.
-2. Buat kategori/produk/varian.
-3. Jalankan `/sync rebuild`.
-4. Store siap dipakai.
-
----
-
-Jika kamu mau, README ini bisa saya lanjutkan dengan tambahan:
-- diagram arsitektur Mermaid,
-- API contract internal dashboard ↔ bot,
-- dan SOP incident response (token leak, rollback migration, dsb.).
+See `LICENSE`.

@@ -1,8 +1,8 @@
-const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, ChannelType } = require('discord.js');
+const { EmbedBuilder, ActionRowBuilder, ButtonBuilder, ButtonStyle, MessageFlags } = require('discord.js');
 const ms = require('ms');
 
 async function handleAnn(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const channel = interaction.options.getChannel('channel');
   const message = interaction.options.getString('message').replace(/\\n/g, '\n');
   const shouldPing = interaction.options.getBoolean('ping_everyone') ?? false;
@@ -24,7 +24,7 @@ async function handleAnn(interaction) {
 }
 
 async function handleAnnAuto(interaction) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
   const moment = require('moment-timezone');
 
   const msg = interaction.options.getString('message').replace(/\\n/g, '\n');
@@ -63,7 +63,7 @@ async function handleAnnAuto(interaction) {
 }
 
 async function handleTestimonial(interaction, settings) {
-  await interaction.deferReply({ ephemeral: true });
+  await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
   const testimonialChannelId = settings?.testimonial_channel_id;
   if (!testimonialChannelId) {
@@ -105,7 +105,7 @@ async function handleGiveaway(interaction, storeId) {
   const { supabase } = require('../db/supabase');
 
   if (subcommand === 'start') {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
 
     const durationStr = interaction.options.getString('duration');
     const winnerCount = interaction.options.getInteger('winners');
@@ -153,7 +153,7 @@ async function handleGiveaway(interaction, storeId) {
     await interaction.editReply({ content: `✅ Giveaway untuk **${prize}** berhasil dimulai di channel ${channel}!` });
   } 
   else if (subcommand === 'reroll') {
-    await interaction.deferReply({ ephemeral: true });
+    await interaction.deferReply({ flags: MessageFlags.Ephemeral });
     const messageId = interaction.options.getString('message_id');
     
     const { data: doc, error } = await supabase.from('giveaways').select('*').eq('message_id', messageId).single();
