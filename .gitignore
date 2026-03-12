@@ -1,0 +1,15 @@
+# Ignore environment config
+.env
+firebase-service-account.json
+*service-account*.json
+*credentials*.json
+google-*.json
+jambirmts-*.json
+
+# Node.js stuff
+node_modules/
+npm-debug.log
+dependencies.md
+
+# VSCode (if you use it)
+.vscode/

@@ -1,0 +1,16 @@
+type,id,name,parent_id,price,enabled
+category,,Akun Game,,,true
+category,,Akun Streaming,,,true
+product,,Mobile Legends,Akun Game,,true
+product,,Free Fire,Akun Game,,true
+product,,Netflix Premium,Akun Streaming,,true
+product,,Spotify Premium,Akun Streaming,,true
+variant,,86 Diamonds,Mobile Legends,18000,true
+variant,,172 Diamonds,Mobile Legends,35000,true
+variant,,344 Diamonds,Mobile Legends,68000,true
+variant,,100 Diamonds,Free Fire,15000,true
+variant,,310 Diamonds,Free Fire,42000,true
+variant,,1 Bulan,Netflix Premium,50000,true
+variant,,3 Bulan,Netflix Premium,135000,true
+variant,,1 Bulan,Spotify Premium,25000,true
+variant,,3 Bulan,Spotify Premium,65000,true
